@@ -1,0 +1,46 @@
+name: Preparar DMG de Gastrolab 2.3.16
+on:
+  push:
+    branches: [codex/preparar-2-3-16-macos]
+permissions:
+  contents: write
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: macos-15-intel }
+          - { arch: arm64, runner: macos-15 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - name: Compilar y verificar el instalador nativo
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCH: ${{ matrix.arch }}
+          RELEASE_ID: '462406156'
+          ASSET_ID: '808645219'
+          INPUT_SHA: '31ec43015fbfd352da52dd039bd6874e920352773ea8c1ad32855c9f7bc454ca'
+        run: |
+          set -euo pipefail
+          base="repos/$GITHUB_REPOSITORY/releases"
+          test "$(gh api "$base/$RELEASE_ID" --jq .draft)" = true
+          gh api "$base/assets/$ASSET_ID" -H 'Accept: application/octet-stream' > input.zip
+          echo "$INPUT_SHA  input.zip" | shasum -a 256 -c -
+          mkdir cliente
+          cd cliente
+          unzip -q ../input.zip
+          npm install --ignore-scripts --no-audit --no-fund
+          npx --no-install electron-builder --config.directories.output=out --mac dmg --"$ARCH" --publish never
+          image="out/GASTROLAB-2.3.16-$ARCH.dmg"
+          hdiutil verify "$image"
+          mountdir=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -mountpoint "$mountdir" "$image"
+          app="$mountdir/Gastrolab.app"
+          /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist" | grep -Fx 2.3.16
+          codesign --verify --deep --strict "$app"
+          test "$(ELECTRON_RUN_AS_NODE=1 "$app/Contents/MacOS/Gastrolab" -p process.arch)" = "$ARCH"
+          hdiutil detach "$mountdir"
+          test "$(gh api "$base/$RELEASE_ID" --jq .draft)" = true
+          curl --fail --silent --show-error -H "Authorization: Bearer $GH_TOKEN" -H 'Content-Type: application/octet-stream' --data-binary "@$image" "https://uploads.github.com/$base/$RELEASE_ID/assets?name=$(basename "$image")" > /dev/null

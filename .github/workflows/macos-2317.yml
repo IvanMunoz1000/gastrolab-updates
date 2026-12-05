@@ -11,10 +11,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-15, arch: arm64 }
+          - { runner: macos-26, arch: arm64 }
           - { runner: macos-15-intel, arch: x64 }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: 60
     steps:
       - uses: actions/setup-node@v4
         with:
@@ -23,14 +23,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL -o installer.exe https://github.com/IvanMunoz1000/gastrolab-updates/releases/download/v2.3.17/GASTROLAB-2.3.17-x64.exe
+          curl --retry 3 --connect-timeout 30 --max-time 300 -fsSL -o installer.exe https://github.com/IvanMunoz1000/gastrolab-updates/releases/download/v2.3.17/GASTROLAB-2.3.17-x64.exe
           echo '3d82b0c9cab5f9a6414bf7ae9a17f1dd5e13f67ca2d4e1236ce162e58cebdb68  installer.exe' | shasum -a 256 -c -
           tool=$(command -v 7zz || command -v 7z || (brew install sevenzip >&2 && command -v 7zz))
           "$tool" x -y -owindows installer.exe >/dev/null
           if test -f windows/resources/app.asar; then mkdir -p native/resources; cp windows/resources/app.asar native/resources/; else "$tool" x -y -onative "$(find windows -name app-64.7z -print -quit)" resources/app.asar >/dev/null; fi
           mkdir -p tools desktop
-          cd tools
-          npm install --no-audit --no-fund @electron/asar@4.0.1 electron-builder@26.18.0
+          echo "Instalador extraído"; cd tools
+          npm install --fetch-retries=2 --fetch-timeout=90000 --no-audit --no-fund @electron/asar@4.0.1 electron-builder@26.18.0
           node --input-type=module <<'JS'
           import {extractFile,listPackage} from '@electron/asar';
           import {mkdirSync,writeFileSync} from 'node:fs';
